@@ -26,7 +26,8 @@ void DiodeLadderFilter::setResonance(float res01) noexcept {
 float DiodeLadderFilter::process(float input, float envMod01, float envVal,
                                  float accentVal) noexcept {
     const float octavesMod = envMod01 * envVal * 5.2f + accentVal * 2.2f;
-    float modCutoff = baseCutoffHz * std::pow(2.0f, octavesMod);
+    // exp2f: same function as pow(2.0f, x) with lower per-sample cost.
+    float modCutoff = baseCutoffHz * std::exp2(octavesMod);
     modCutoff = clampf(modCutoff, 25.0f, static_cast<float>(sampleRate * 0.42));
 
     const float wd = 2.0f * kPi * modCutoff;

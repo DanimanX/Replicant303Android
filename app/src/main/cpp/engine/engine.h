@@ -82,13 +82,18 @@ public:
     bool slideActive() const noexcept { return slideLedActive_; }
     bool accentActive() const noexcept { return accentLedActive_; }
     int lastNote() const noexcept { return lastNoteNumber_; }
-    int heldNotes() const noexcept { return static_cast<int>(noteStack_.size()); }
+    int heldNotes() const noexcept { return numHeldNotes_; }
+    int waveformIndex() const noexcept { return osc_.waveformIndex(); }
+    int mipLevel() const noexcept { return osc_.mipLevel(); }
+    bool isMipCrossfading() const noexcept { return osc_.isMipCrossfading(); }
 
 private:
     struct ActiveNote {
         int note = -1;
         int velocity = 0;
     };
+
+    static constexpr int kMaxHeldNotes = 16;
 
     void updateSlideCoefficient() noexcept;
 
@@ -103,15 +108,18 @@ private:
     float accentAmount_ = 0.7f;
     float masterGain_ = 0.8f;
 
-    std::vector<ActiveNote> noteStack_;
+    std::array<ActiveNote, kMaxHeldNotes> noteStack_{};
+    int numHeldNotes_ = 0;
     float targetPitchHz_ = 110.0f;
     float currentPitchHz_ = 110.0f;
+    float lastSetPitchHz_ = -1.0f;
     float pitchSlideCoeff_ = 0.01f;
     float pitchBendSemi_ = 0.0f;
+    float pitchBendFactor_ = 1.0f;
 
     bool slideLedActive_ = false;
     bool accentLedActive_ = false;
-    int lastNoteNumber_ = 36;
+    int lastNoteNumber_ = -1;
     int lastVelocity_ = 100;
 };
 
@@ -193,6 +201,7 @@ private:
 
     struct NoteCommand {
         bool on = false;
+        bool allOff = false;
         int note = 36;
         int velocity = 80;
     };

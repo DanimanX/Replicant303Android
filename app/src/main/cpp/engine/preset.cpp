@@ -13,7 +13,7 @@ void Preset::sanitise() noexcept {
     if (name.size() > 64) name.resize(64);
 
     pattern.sanitise();
-    waveform = clampi(waveform, 0, 1);
+    waveform = clampi(waveform, 0, kNumWaveforms - 1);
     tuning = clampf(tuning, -12.0f, 12.0f);
     cutoff = clampf(cutoff, 25.0f, 4500.0f);
     resonance = clampf(resonance, 0.0f, 1.0f);

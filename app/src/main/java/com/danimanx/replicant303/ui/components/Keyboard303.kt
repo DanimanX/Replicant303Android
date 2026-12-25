@@ -34,6 +34,7 @@ fun Keyboard303(
     baseNote: Int,
     onNoteOn: (Int, Int) -> Unit,
     onNoteOff: (Int) -> Unit,
+    activeNote: Int = -1,
     modifier: Modifier = Modifier
 ) {
     val skin = LocalSkin.current
@@ -99,12 +100,17 @@ fun Keyboard303(
             val left = i * keyWidth + gap / 2f
             val top = 16.dp.toPx()
             val height = size.height - top - 8.dp.toPx()
-            val degree = (baseNote + i) % 12
+            val midiNote = baseNote + i
+            val degree = midiNote % 12
             val isBlack = degree in blackKeyDegrees
             val isPressed = pressed == i
+            // Separate pointer press from voice telemetry LED so sequenced and
+            // external MIDI notes light the matching key without ever sticking.
+            val isLit = isPressed || (activeNote >= 0 && activeNote == midiNote)
 
             val keyColor = when {
                 isPressed -> skin.accent
+                isLit -> skin.accent.copy(alpha = 0.55f)
                 isBlack -> skin.backgroundDeep
                 else -> skin.textPrimary.copy(alpha = 0.88f)
             }
@@ -115,14 +121,14 @@ fun Keyboard303(
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
             )
             drawRoundRect(
-                color = if (isPressed) skin.accent else if (isBlack) skin.lineBright.copy(alpha = 0.7f) else skin.line,
+                color = if (isLit) skin.accent else if (isBlack) skin.lineBright.copy(alpha = 0.7f) else skin.line,
                 topLeft = Offset(left, top),
                 size = Size(keyWidth - gap, height),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
                 style = Stroke(width = 1.dp.toPx())
             )
             drawCircle(
-                color = if (isPressed) skin.accent else skin.line,
+                color = if (isLit) skin.accent else skin.line,
                 radius = ledRadius,
                 center = Offset(left + (keyWidth - gap) / 2f, 8.dp.toPx())
             )

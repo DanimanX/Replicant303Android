@@ -15,6 +15,7 @@ void DistortionUnit::reset() noexcept {
     preHpState = 0.0f;
     postLpState = 0.0f;
     slewState = 0.0f;
+    mixIdle = false;
 }
 
 void DistortionUnit::setTone(float tone01) noexcept {
@@ -66,6 +67,17 @@ float DistortionUnit::processWavefolder(float in) noexcept {
 
 float DistortionUnit::processSample(float input) noexcept {
     if (!active) return input;
+
+    // mix == 0 is mathematically a pure pass-through: skip the saturation
+    // chain and clear filter states once on entry into the idle state.
+    if (mix <= 0.0f) {
+        if (!mixIdle) {
+            reset();
+            mixIdle = true;
+        }
+        return input;
+    }
+    mixIdle = false;
 
     float wet = 0.0f;
     switch (currentType) {

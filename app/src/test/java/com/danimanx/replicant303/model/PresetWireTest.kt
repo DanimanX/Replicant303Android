@@ -16,7 +16,7 @@ class PresetWireTest {
         val preset = PresetState(
             name = "Wire Test",
             params = SynthParams(
-                waveform = 1,
+                waveform = 47,
                 tuning = -12f,
                 cutoff = 1234f,
                 resonance = 0.94f,
@@ -41,7 +41,7 @@ class PresetWireTest {
         assertEquals(preset.pattern.accents, decoded.pattern.accents)
         assertEquals(preset.pattern.slides, decoded.pattern.slides)
         assertEquals(12, decoded.pattern.length)
-        assertEquals(1, decoded.params.waveform)
+        assertEquals(47, decoded.params.waveform)
         assertEquals(4, decoded.params.distType)
         assertTrue(decoded.params.distActive)
         assertEquals(-12f, decoded.params.tuning, 0.01f)
@@ -65,9 +65,23 @@ class PresetWireTest {
 
     @Test
     fun noteLabelsUseMidiOctaves() {
+        assertEquals("—", NoteNames.label(-1))
         assertEquals("C1", NoteNames.label(24))
         assertEquals("C2", NoteNames.label(36))
         assertEquals("C3", NoteNames.label(48))
         assertEquals("A#2", NoteNames.label(46))
+    }
+
+    @Test
+    fun waveformCatalogHas60ShapesAndValidPreviews() {
+        assertEquals(60, WaveformCatalog.COUNT)
+        assertEquals(60, WaveformCatalog.all.size)
+        assertEquals("Sawtooth", WaveformCatalog.name(0))
+        assertEquals("Square", WaveformCatalog.name(1))
+        for (i in 0 until WaveformCatalog.COUNT) {
+            val preview = WaveformCatalog.previewSamples(i, 32)
+            assertEquals(32, preview.size)
+            assertTrue(preview.all { it.isFinite() && it in -1f..1f })
+        }
     }
 }

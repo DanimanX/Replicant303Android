@@ -10,6 +10,7 @@ import com.danimanx.replicant303.model.PresetState
 import com.danimanx.replicant303.model.PresetWire
 import com.danimanx.replicant303.model.StatusIndex
 import com.danimanx.replicant303.model.SynthParams
+import com.danimanx.replicant303.model.WaveformCatalog
 import com.danimanx.replicant303.preset.PresetFileIO
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +150,7 @@ class EngineController(context: Context) {
         )
 
         val synth = SynthParams(
-            waveform = params[Param.WAVEFORM].toInt().coerceIn(0, 1),
+            waveform = params[Param.WAVEFORM].roundToInt().coerceIn(0, WaveformCatalog.COUNT - 1),
             tuning = params[Param.TUNING],
             cutoff = params[Param.CUTOFF],
             resonance = params[Param.RESONANCE],
@@ -232,7 +233,14 @@ class EngineController(context: Context) {
     fun setTuningNormalized(value: Float) =
         setParam(Param.TUNING, ParamMap.normToTuning(value))
 
-    fun setWaveform(waveform: Int) = setParam(Param.WAVEFORM, waveform.toFloat())
+    fun setWaveform(waveform: Int) =
+        setParam(Param.WAVEFORM, waveform.coerceIn(0, WaveformCatalog.COUNT - 1).toFloat())
+
+    fun stepWaveform(delta: Int) {
+        val current = _state.value.params.waveform
+        val next = (current + delta).mod(WaveformCatalog.COUNT)
+        setWaveform(next)
+    }
 
     fun setDistortionActive(active: Boolean) =
         setParam(Param.DIST_ACTIVE, if (active) 1f else 0f)

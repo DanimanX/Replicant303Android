@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace r303 {
@@ -15,7 +16,6 @@ void Synth303::prepare(double sampleRate) noexcept {
     filter_.prepare(sampleRate_);
     env_.prepare(sampleRate_);
     distortion_.prepare(sampleRate_);
-    noteStack_.reserve(128);
     updateSlideCoefficient();
     reset();
 }
@@ -25,12 +25,15 @@ void Synth303::reset() noexcept {
     filter_.reset();
     env_.reset();
     distortion_.reset();
-    noteStack_.clear();
+    numHeldNotes_ = 0;
     targetPitchHz_ = 110.0f;
     currentPitchHz_ = 110.0f;
+    lastSetPitchHz_ = -1.0f;
     pitchBendSemi_ = 0.0f;
+    pitchBendFactor_ = 1.0f;
     slideLedActive_ = false;
     accentLedActive_ = false;
+    lastNoteNumber_ = -1;
 }
 
 void Synth303::updateSlideCoefficient() noexcept {
@@ -39,7 +42,7 @@ void Synth303::updateSlideCoefficient() noexcept {
 }
 
 void Synth303::setWaveform(int wave) noexcept {
-    osc_.setWaveform(wave == 1 ? Waveform::Square : Waveform::Sawtooth);
+    osc_.setWaveform(static_cast<Waveform>(clampi(wave, 0, kNumWaveforms - 1)));
 }
 
 void Synth303::setTuning(float semitones) noexcept { osc_.setTuningSemi(semitones); }
@@ -60,6 +63,8 @@ void Synth303::setDistortion(bool active, int type, float drive, float tone, flo
 
 void Synth303::setPitchBend(float semitones) noexcept {
     pitchBendSemi_ = clampf(semitones, -12.0f, 12.0f);
+    // Cache 2^(semi/12) at control rate so process() only multiplies.
+    pitchBendFactor_ = std::pow(2.0f, pitchBendSemi_ / 12.0f);
 }
 
 void Synth303::noteOn(int noteNumber, int velocity) noexcept {
@@ -67,7 +72,7 @@ void Synth303::noteOn(int noteNumber, int velocity) noexcept {
     lastVelocity_ = velocity;
 
     const bool isAccented = velocity >= 100;
-    const bool isLegato = !noteStack_.empty();
+    const bool isLegato = numHeldNotes_ > 0;
 
     targetPitchHz_ = midiToFreq(static_cast<float>(noteNumber));
 
@@ -81,41 +86,58 @@ void Synth303::noteOn(int noteNumber, int velocity) noexcept {
     accentLedActive_ = isAccented;
     env_.noteOn(isAccented, isLegato);
 
-    // A repeated note-on for a pitch that is already held must move that entry
-    // to the top instead of stacking duplicates: duplicates would never be
-    // released by the matching note-off and the voice would decay forever.
-    noteStack_.erase(std::remove_if(noteStack_.begin(), noteStack_.end(),
-                                    [noteNumber](const ActiveNote& note) {
-                                        return note.note == noteNumber;
-                                    }),
-                     noteStack_.end());
-    if (noteStack_.size() >= 128) noteStack_.erase(noteStack_.begin());
-    noteStack_.push_back(ActiveNote{noteNumber, velocity});
+    // Move an already-held pitch to the top instead of stacking duplicates,
+    // using an in-place compacting fixed-capacity stack (zero allocations).
+    for (int i = 0; i < numHeldNotes_; ++i) {
+        if (noteStack_[static_cast<size_t>(i)].note != noteNumber) continue;
+        for (int j = i + 1; j < numHeldNotes_; ++j) {
+            noteStack_[static_cast<size_t>(j - 1)] = noteStack_[static_cast<size_t>(j)];
+        }
+        --numHeldNotes_;
+        break;
+    }
+
+    if (numHeldNotes_ < kMaxHeldNotes) {
+        noteStack_[static_cast<size_t>(numHeldNotes_++)] = ActiveNote{noteNumber, velocity};
+    } else {
+        for (int i = 1; i < kMaxHeldNotes; ++i) {
+            noteStack_[static_cast<size_t>(i - 1)] = noteStack_[static_cast<size_t>(i)];
+        }
+        noteStack_[static_cast<size_t>(kMaxHeldNotes - 1)] = ActiveNote{noteNumber, velocity};
+    }
 }
 
 void Synth303::noteOff(int noteNumber) noexcept {
-    const auto it = std::find_if(noteStack_.begin(), noteStack_.end(),
-                                 [noteNumber](const ActiveNote& note) {
-                                     return note.note == noteNumber;
-                                 });
-    if (it != noteStack_.end()) noteStack_.erase(it);
+    for (int i = 0; i < numHeldNotes_; ++i) {
+        if (noteStack_[static_cast<size_t>(i)].note != noteNumber) continue;
+        for (int j = i + 1; j < numHeldNotes_; ++j) {
+            noteStack_[static_cast<size_t>(j - 1)] = noteStack_[static_cast<size_t>(j)];
+        }
+        --numHeldNotes_;
+        break;
+    }
 
-    if (noteStack_.empty()) {
+    if (numHeldNotes_ == 0) {
         env_.noteOff();
         slideLedActive_ = false;
         accentLedActive_ = false;
+        lastNoteNumber_ = -1;
     } else {
-        targetPitchHz_ = midiToFreq(static_cast<float>(noteStack_.back().note));
+        const auto& topNote = noteStack_[static_cast<size_t>(numHeldNotes_ - 1)];
+        targetPitchHz_ = midiToFreq(static_cast<float>(topNote.note));
         slideLedActive_ = true;
+        lastNoteNumber_ = topNote.note;
     }
 }
 
 float Synth303::process() noexcept {
-    const float bendFactor = std::pow(2.0f, pitchBendSemi_ / 12.0f);
-    const float effectiveTarget = targetPitchHz_ * bendFactor;
+    const float effectiveTarget = targetPitchHz_ * pitchBendFactor_;
     currentPitchHz_ += (effectiveTarget - currentPitchHz_) * pitchSlideCoeff_;
 
-    osc_.setFrequency(currentPitchHz_);
+    if (std::bit_cast<int32_t>(currentPitchHz_) != std::bit_cast<int32_t>(lastSetPitchHz_)) {
+        osc_.setFrequency(currentPitchHz_);
+        lastSetPitchHz_ = currentPitchHz_;
+    }
     const float rawOsc = osc_.process();
 
     float vcfEnv = 0.0f;
@@ -160,6 +182,10 @@ void Engine::prepare(double sampleRate, int maxBlockFrames) {
     sampleRate_ = std::max(8000.0, sampleRate);
     maxBlockFrames_ = std::max(64, maxBlockFrames);
 
+    // Build the shared 60-shape wavetable bank on the setup thread so the
+    // real-time audio callback never triggers lazy initialization.
+    (void)WavetableBank::getInstance();
+
     synth_.prepare(sampleRate_);
     sequencer_.prepare(sampleRate_);
 
@@ -194,7 +220,10 @@ void Engine::setParam(int id, float value) {
     if (id < 0 || id >= kParamCount) return;
 
     switch (id) {
-        case kParamWaveform: value = value >= 0.5f ? 1.0f : 0.0f; break;
+        case kParamWaveform:
+            value = static_cast<float>(
+                clampi(static_cast<int>(std::lround(value)), 0, kNumWaveforms - 1));
+            break;
         case kParamTuning: value = clampf(value, -12.0f, 12.0f); break;
         case kParamCutoff: value = clampf(value, 25.0f, 4500.0f); break;
         case kParamResonance: value = clampf(value, 0.0f, 1.0f); break;
@@ -276,16 +305,15 @@ int Engine::getPatternLength(int patternIndex) const {
 }
 
 void Engine::noteOn(int note, int velocity) {
-    noteCommands_.push(NoteCommand{true, clampi(note, 0, 127), clampi(velocity, 1, 127)});
+    noteCommands_.push(NoteCommand{true, false, clampi(note, 0, 127), clampi(velocity, 1, 127)});
 }
 
 void Engine::noteOff(int note) {
-    noteCommands_.push(NoteCommand{false, clampi(note, 0, 127), 0});
+    noteCommands_.push(NoteCommand{false, false, clampi(note, 0, 127), 0});
 }
 
 void Engine::allNotesOff() {
-    for (int note = 0; note < 128; ++note)
-        noteCommands_.push(NoteCommand{false, note, 0});
+    noteCommands_.push(NoteCommand{false, true, 0, 0});
 }
 
 void Engine::loadFactoryPreset(int bank, int slot) {
@@ -439,7 +467,9 @@ void Engine::applySequencerEvents(const Sequencer::Event* events, int count,
 void Engine::drainLiveNotes() noexcept {
     NoteCommand command;
     while (noteCommands_.pop(command)) {
-        if (command.on) {
+        if (command.allOff) {
+            synth_.reset();
+        } else if (command.on) {
             synth_.noteOn(command.note, command.velocity);
         } else {
             synth_.noteOff(command.note);
@@ -461,10 +491,14 @@ void Engine::updateParamFromCc(int controller, int value) noexcept {
         case 77: setParam(kParamDistTone, normalised); break;
         case 78: setParam(kParamDistMix, normalised); break;
         case 79: setParam(kParamDistActive, value >= 64 ? 1.0f : 0.0f); break;
-        case 80: setParam(kParamWaveform, value >= 64 ? 1.0f : 0.0f); break;
+        case 80:
+            setParam(kParamWaveform,
+                     static_cast<float>(
+                         std::lround(normalised * static_cast<float>(kNumWaveforms - 1))));
+            break;
         case 120:
         case 123:
-            for (int note = 0; note < 128; ++note) synth_.noteOff(note);
+            synth_.reset();
             break;
         default: break;
     }

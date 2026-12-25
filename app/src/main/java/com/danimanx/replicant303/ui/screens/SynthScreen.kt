@@ -3,6 +3,7 @@ package com.danimanx.replicant303.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danimanx.replicant303.audio.EngineController
@@ -39,6 +42,7 @@ import com.danimanx.replicant303.model.DistortionShortNames
 import com.danimanx.replicant303.model.EngineUiState
 import com.danimanx.replicant303.model.NoteNames
 import com.danimanx.replicant303.model.ParamMap
+import com.danimanx.replicant303.model.WaveformCatalog
 import com.danimanx.replicant303.ui.components.ActionButton
 import com.danimanx.replicant303.ui.components.Keyboard303
 import com.danimanx.replicant303.ui.components.MiniKnob
@@ -49,6 +53,7 @@ import com.danimanx.replicant303.ui.components.SectionLabel
 import com.danimanx.replicant303.ui.components.StatusChip
 import com.danimanx.replicant303.ui.components.Stepper
 import com.danimanx.replicant303.ui.components.TinyTag
+import com.danimanx.replicant303.ui.components.WaveformPickerDialog
 import com.danimanx.replicant303.ui.theme.LocalSkin
 import kotlin.math.roundToInt
 
@@ -134,6 +139,7 @@ private fun ScopePanel(state: EngineUiState, scope: List<Float>, onOpenMidi: () 
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 TinyTag(NoteNames.label(state.lastNote), skin.accent)
+                TinyTag(WaveformCatalog.name(state.params.waveform).uppercase(), skin.accentAlt)
                 TinyTag(if (state.slideLed) "SLIDE" else "GATE", if (state.slideLed) skin.warn else skin.textMuted)
                 TinyTag(if (state.accentLed) "ACCENT" else "—", if (state.accentLed) skin.danger else skin.textMuted)
             }
@@ -192,29 +198,72 @@ private fun CircuitBackdrop() {
 private fun VoicePanel(state: EngineUiState, engine: EngineController) {
     val skin = LocalSkin.current
     val params = state.params
+    val waveInfo = WaveformCatalog.info(params.waveform)
+    var showWavePicker by remember { mutableStateOf(false) }
+
     Panel(accent = skin.accent) {
         Box {
             CircuitBackdrop()
             Column {
                 SectionLabel("OSCILLATOR // FILTER", accent = skin.accent) {
-                    TinyTag(if (params.waveform == 0) "SAW" else "SQUARE", skin.accent)
+                    TinyTag(waveInfo.family, skin.accent)
                 }
                 Spacer(Modifier.height(7.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     ActionButton(
                         "SAW",
-                        modifier = Modifier.weight(1f),
                         accent = skin.accent,
                         selected = params.waveform == 0,
                         height = 32.dp
                     ) { engine.setWaveform(0) }
                     ActionButton(
-                        "SQUARE",
-                        modifier = Modifier.weight(1f),
+                        "SQR",
                         accent = skin.accent,
                         selected = params.waveform == 1,
                         height = 32.dp
                     ) { engine.setWaveform(1) }
+                    ActionButton(
+                        "◀",
+                        accent = skin.accentAlt,
+                        height = 32.dp
+                    ) { engine.stepWaveform(-1) }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(skin.backgroundDeep.copy(alpha = 0.85f))
+                            .border(1.dp, skin.accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                            .clickable { showWavePicker = true }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "${(waveInfo.index + 1).toString().padStart(2, '0')} · ${waveInfo.name.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            ),
+                            color = skin.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "60 ▾",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                            color = skin.textMuted
+                        )
+                    }
+                    ActionButton(
+                        "▶",
+                        accent = skin.accentAlt,
+                        height = 32.dp
+                    ) { engine.stepWaveform(1) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -249,6 +298,14 @@ private fun VoicePanel(state: EngineUiState, engine: EngineController) {
                 }
             }
         }
+    }
+
+    if (showWavePicker) {
+        WaveformPickerDialog(
+            selectedIndex = params.waveform,
+            onSelect = { engine.setWaveform(it) },
+            onDismiss = { showWavePicker = false }
+        )
     }
 }
 
@@ -502,7 +559,8 @@ private fun KeyboardPanel(
         Keyboard303(
             baseNote = octaveBase,
             onNoteOn = { note, velocity -> engine.noteOn(note, velocity) },
-            onNoteOff = { note -> engine.noteOff(note) }
+            onNoteOff = { note -> engine.noteOff(note) },
+            activeNote = state.lastNote
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

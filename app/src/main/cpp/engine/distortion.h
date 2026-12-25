@@ -41,6 +41,7 @@ private:
     float postLpAlpha = 0.85f;
 
     float slewState = 0.0f;
+    bool mixIdle = false;
 };
 
 } // namespace r303

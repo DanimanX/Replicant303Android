@@ -4,9 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Version can be overridden by CI: -PreplicantVersionName=1.0.1 -PreplicantVersionCode=10001
-val replicantVersionName = (project.findProperty("replicantVersionName") as String?) ?: "1.0.1"
-val replicantVersionCode = ((project.findProperty("replicantVersionCode") as String?) ?: "10001").toInt()
+// Version can be overridden by CI: -PreplicantVersionName=1.1.0 -PreplicantVersionCode=10100
+val replicantVersionName = (project.findProperty("replicantVersionName") as String?) ?: "1.1.0"
+val replicantVersionCode = ((project.findProperty("replicantVersionCode") as String?) ?: "10100").toInt()
 
 // Release signing. CI supplies a keystore through environment variables; local
 // and unsigned builds fall back to the debug key so every release APK installs.

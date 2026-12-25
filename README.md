@@ -70,11 +70,11 @@ PLAY and the 303 runs. Later launches restore the last session patch.
 
 ### Acid voice
 
-- Band-limited PolyBLEP sawtooth and RC-droop square wave.
-- 4-pole diode ladder filter with non-linear saturation, AC decoupling and self-oscillation.
+- **60-shape band-limited wavetable VCO** across 7 families (*Classic, Pulse, Sync, Fold, Harmonic, Digital, Hybrid*) with 11 mip levels, ~1 ms mip-transition crossfading, RMS normalization and a live vector waveform picker (indices `0` and `1` keep the authentic 303 Sawtooth and Square).
+- 4-pole diode ladder filter with non-linear saturation, AC decoupling, self-oscillation and a transcendental-free per-sample modulation path (`exp2f`, control-rate cached tuning/bend, bitwise pitch-change gating).
 - Interactive VCF/VCA envelopes, capacitor-modelled 60 ms slide and squelch accent.
-- Five distortion models: **Poco Rat**, **Tube Drive**, **Hard Clip**, **Germanium Fuzz** and **Wavefolder**.
-- Monophonic note stack, pitch bend (±2 semitones via MIDI) and a 13-key touch keyboard with velocity by touch position.
+- Five distortion models: **Poco Rat**, **Tube Drive**, **Hard Clip**, **Germanium Fuzz** and **Wavefolder** with zero-mix idle bypass.
+- Zero-allocation bounded monophonic note stack, pitch bend (±2 semitones via MIDI), live non-sticking keyboard LED telemetry and a 13-key touch keyboard with velocity by touch position.
 
 ### Pattern core
 

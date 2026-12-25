@@ -74,13 +74,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importPreset(uri: Uri, done: (String) -> Unit = {}) {
         viewModelScope.launch {
-            val bytes = withContext(Dispatchers.IO) {
+            val readResult = withContext(Dispatchers.IO) {
                 runCatching {
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val maxBytes = PresetFileIO.MAX_MIDI_IMPORT_BYTES
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val read = stream.read(chunk)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) return@use null to true
+                            out.write(chunk, 0, read)
+                        }
+                        out.toByteArray() to false
+                    }
                 }.getOrNull()
             }
-            if (bytes == null) {
+            if (readResult == null) {
                 _messages.emit("Could not read the selected file.")
+                return@launch
+            }
+            val (bytes, tooLarge) = readResult
+            if (tooLarge || bytes == null) {
+                _messages.emit("File is too large to be a Replicant 303 preset (max 4 MB).")
                 return@launch
             }
 

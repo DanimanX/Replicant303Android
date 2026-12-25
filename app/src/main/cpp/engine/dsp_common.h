@@ -4,16 +4,13 @@
 // This file is deliberately free of JUCE and of any Android dependency so the
 // same code can be compiled by the host-side test/renderer and by the app.
 
+#include "waveform_bank.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 namespace r303 {
-
-enum class Waveform : int {
-    Sawtooth = 0,
-    Square = 1,
-};
 
 enum class DistortionType : int {
     PocoRat = 0,

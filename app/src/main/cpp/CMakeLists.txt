@@ -13,6 +13,7 @@ add_library(replicant303_engine SHARED
     engine/sequencer.cpp
     engine/preset.cpp
     engine/oscillator.cpp
+    engine/waveform_bank.cpp
     engine/filter.cpp
     engine/distortion.cpp
 )

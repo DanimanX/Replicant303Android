@@ -44,8 +44,8 @@ jobs:
           echo "Using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
             "ndk;27.0.12077973" \
             "cmake;3.22.1"
           echo "sdk.dir=$ANDROID_HOME" > local.properties

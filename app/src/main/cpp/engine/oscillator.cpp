@@ -3,64 +3,92 @@
 namespace r303 {
 
 void Oscillator303::prepare(double newSampleRate) noexcept {
-    sampleRate = std::max(1000.0, newSampleRate);
-    const float rc = 1.0f / (2.0f * kPi * 25.0f);
-    const float dt = 1.0f / static_cast<float>(sampleRate);
-    squareHpCoeff = rc / (rc + dt);
-    setFrequency(targetFreq);
+    sampleRate_ = std::max(1000.0, newSampleRate);
+    // ~1 ms ramp at the current rate hides table swaps during fast slides.
+    mipCrossfadeInc_ = static_cast<float>(1.0 / (0.001 * sampleRate_));
+    bank_ = &WavetableBank::getInstance();
+
+    setWaveform(static_cast<Waveform>(waveformIndex_));
+    setFrequency(targetFreq_);
 }
 
 void Oscillator303::reset() noexcept {
-    phase = 0.0f;
-    squareHpState = 0.0f;
+    phase_ = 0.0f;
+    mipCrossfade_ = 1.0f;
+    previousTable_ = nullptr;
+}
+
+void Oscillator303::setWaveform(Waveform wave) noexcept {
+    waveformIndex_ = clampi(static_cast<int>(wave), 0, kNumWaveforms - 1);
+    if (bank_ != nullptr) currentTable_ = bank_->table(waveformIndex_, mipLevel_);
 }
 
 void Oscillator303::setFrequency(float freqHz) noexcept {
-    targetFreq = freqHz;
-    const float tuned = targetFreq * std::pow(2.0f, tuningSemi / 12.0f);
-    actualFreq = clampf(tuned, 10.0f, static_cast<float>(sampleRate * 0.45));
-    phaseInc = actualFreq / static_cast<float>(sampleRate);
+    targetFreq_ = freqHz;
+    const float tuned = targetFreq_ * tuningFactor_;
+    actualFreq_ = clampf(tuned, 10.0f, static_cast<float>(sampleRate_ * 0.45));
+    phaseInc_ = actualFreq_ / static_cast<float>(sampleRate_);
+    updateMipLevel();
 }
 
 void Oscillator303::setTuningSemi(float semi) noexcept {
-    tuningSemi = semi;
-    setFrequency(targetFreq);
+    tuningSemi_ = semi;
+    tuningFactor_ = std::pow(2.0f, semi / 12.0f);
+    setFrequency(targetFreq_);
 }
 
-float Oscillator303::polyBlep(float t, float dt) noexcept {
-    if (dt <= 0.0f) return 0.0f;
-    if (t < dt) {
-        t /= dt;
-        return t + t - t * t - 1.0f;
+void Oscillator303::updateMipLevel() noexcept {
+    const float allowed = 0.45f * static_cast<float>(sampleRate_) / std::max(1.0f, actualFreq_);
+
+    int level = 0;
+    int harmonics = WavetableBank::kMaxHarmonic;
+    while (harmonics > allowed && level < WavetableBank::kNumMips - 1) {
+        harmonics >>= 1;
+        ++level;
     }
-    if (t > 1.0f - dt) {
-        t = (t - 1.0f) / dt;
-        return t * t + t + t + 1.0f;
+
+    if (level == mipLevel_ && currentTable_ != nullptr) return;
+
+    if (bank_ != nullptr && currentTable_ != nullptr) {
+        previousTable_ = currentTable_;
+        mipCrossfade_ = 0.0f;
     }
-    return 0.0f;
+
+    mipLevel_ = level;
+    if (bank_ != nullptr) currentTable_ = bank_->table(waveformIndex_, mipLevel_);
+}
+
+float Oscillator303::renderTable(const float* table) const noexcept {
+    const float position = phase_ * static_cast<float>(kTableSize);
+    int index0 = static_cast<int>(position);
+    if (index0 < 0) {
+        index0 = 0;
+    } else if (index0 >= kTableSize) {
+        index0 = kTableSize - 1;
+    }
+
+    const int index1 = (index0 + 1) & (kTableSize - 1);
+    const float fraction = position - static_cast<float>(index0);
+
+    const float a = table[index0];
+    const float b = table[index1];
+    return a + fraction * (b - a);
 }
 
 float Oscillator303::process() noexcept {
-    phase += phaseInc;
-    if (phase >= 1.0f) phase -= 1.0f;
+    phase_ += phaseInc_;
+    if (phase_ >= 1.0f) phase_ -= 1.0f;
 
-    const float dt = phaseInc;
+    if (currentTable_ == nullptr) return 0.0f;
 
-    if (waveform == Waveform::Sawtooth) {
-        const float naiveSaw = 2.0f * phase - 1.0f;
-        const float curvedSaw = naiveSaw - 0.15f * (naiveSaw * naiveSaw - 1.0f);
-        return (curvedSaw - polyBlep(phase, dt)) * 0.95f;
+    float out = renderTable(currentTable_);
+    if (mipCrossfade_ < 1.0f && previousTable_ != nullptr) {
+        const float old = renderTable(previousTable_);
+        mipCrossfade_ = std::min(1.0f, mipCrossfade_ + mipCrossfadeInc_);
+        out = old + (out - old) * mipCrossfade_;
+        if (mipCrossfade_ >= 1.0f) previousTable_ = nullptr;
     }
-
-    float naiveSquare = (phase < 0.485f) ? 1.0f : -1.0f;
-    naiveSquare += polyBlep(phase, dt);
-    float shifted = phase - 0.485f;
-    if (shifted < 0.0f) shifted += 1.0f;
-    naiveSquare -= polyBlep(shifted, dt);
-
-    const float hpOut = squareHpCoeff * (squareHpState + naiveSquare);
-    squareHpState = hpOut - naiveSquare;
-    return hpOut * 0.90f;
+    return out;
 }
 
 } // namespace r303

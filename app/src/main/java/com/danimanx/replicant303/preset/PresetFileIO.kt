@@ -3,6 +3,7 @@ package com.danimanx.replicant303.preset
 import com.danimanx.replicant303.model.PatternState
 import com.danimanx.replicant303.model.PresetState
 import com.danimanx.replicant303.model.SynthParams
+import com.danimanx.replicant303.model.WaveformCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -19,6 +20,9 @@ import kotlin.math.roundToInt
  */
 object PresetFileIO {
     const val METADATA_PREFIX = "R303PRESET/1:"
+    // Matches desktop Replicant303: a 16-step preset + JSON metadata is a few KB;
+    // refuse anything past 4 MiB before touching the MIDI/JSON parser.
+    const val MAX_MIDI_IMPORT_BYTES = 4 * 1024 * 1024
     private const val TICKS_PER_QUARTER = 960
     private const val STEP_TICKS = TICKS_PER_QUARTER / 4
 
@@ -69,17 +73,21 @@ object PresetFileIO {
             val json = JSONObject(text)
             if (json.optString("format") != "replicant303-preset") return null
 
-            val notes = intList(json.optJSONArray("notes"), 16, 36).map { it.coerceIn(24, 48) }
-            val gates = intList(json.optJSONArray("gates"), 16, 1).map { it != 0 }
-            val accents = intList(json.optJSONArray("accents"), 16, 0).map { it != 0 }
-            val slides = intList(json.optJSONArray("slides"), 16, 0).map { it != 0 }
+            // Support both desktop Replicant303 nested `pattern: { ... }` and
+            // Android v1.0.x flat top-level pattern keys.
+            val patternObj = json.optJSONObject("pattern") ?: json
+            val notes = intList(patternObj.optJSONArray("notes"), 16, 36).map { it.coerceIn(24, 48) }
+            val gates = intList(patternObj.optJSONArray("gates"), 16, 1).map { it != 0 }
+            val accents = intList(patternObj.optJSONArray("accents"), 16, 0).map { it != 0 }
+            val slides = intList(patternObj.optJSONArray("slides"), 16, 0).map { it != 0 }
+            val length = patternObj.optInt("length", json.optInt("length", 16)).coerceIn(1, 16)
 
             PresetState(
                 name = json.optString("name", "Untitled").ifBlank { "Untitled" }.take(64),
                 bank = json.optInt("bank", 0).coerceIn(0, 7),
                 slot = json.optInt("slot", 0).coerceIn(0, 63),
                 params = SynthParams(
-                    waveform = json.optInt("waveform", 0).coerceIn(0, 1),
+                    waveform = json.optInt("waveform", 0).coerceIn(0, WaveformCatalog.COUNT - 1),
                     tuning = json.optDouble("tuning", 0.0).toFloat().coerceIn(-12f, 12f),
                     cutoff = json.optDouble("cutoff", 350.0).toFloat().coerceIn(25f, 4500f),
                     resonance = json.optDouble("resonance", 0.65).toFloat().coerceIn(0f, 1f),
@@ -97,7 +105,7 @@ object PresetFileIO {
                     gates = gates,
                     accents = accents,
                     slides = slides,
-                    length = json.optInt("length", 16).coerceIn(1, 16)
+                    length = length
                 ),
                 tempo = json.optDouble("tempo", 125.0).toFloat().coerceIn(40f, 300f),
                 swing = json.optDouble("swing", 0.0).toFloat().coerceIn(0f, 0.66f)
@@ -205,7 +213,7 @@ object PresetFileIO {
     // ---------------------------------------------------------------------
 
     fun readMidi(bytes: ByteArray): PresetState? {
-        if (bytes.size < 14) return null
+        if (bytes.size < 14 || bytes.size > MAX_MIDI_IMPORT_BYTES) return null
         if (String(bytes, 0, 4, Charsets.US_ASCII) != "MThd") return null
 
         val headerLength = readInt(bytes, 4)

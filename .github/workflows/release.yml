@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to publish (for example 1.0.1)'
+        description: 'Version to publish (for example 1.1.0)'
         required: true
-        default: '1.0.1'
+        default: '1.1.0'
       draft:
         description: 'Create the release as a draft'
         type: boolean
@@ -56,8 +56,8 @@ jobs:
           echo "Using $SDKM"
           yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           "$SDKM" --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
             "platform-tools" \
             "ndk;27.0.12077973" \
             "cmake;3.22.1"
@@ -128,7 +128,7 @@ jobs:
           fi
 
           # Verify the APK is signed and carries the expected version.
-          BT="${ANDROID_SDK_ROOT}/build-tools/35.0.0"
+          BT="${ANDROID_SDK_ROOT}/build-tools/36.0.0"
           "$BT/apksigner" verify --verbose "dist/Replicant303-Android-${VERSION}.apk"
           "$BT/aapt2" dump badging "dist/Replicant303-Android-${VERSION}.apk" \
             | grep -E "^package:|^native-code:" | tee dist/badging.txt

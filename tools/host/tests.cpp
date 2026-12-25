@@ -463,6 +463,105 @@ void testCcControl() {
     const float after = engine.param(r303::kParamCutoff);
     check(after > before, "CC74 opens the filter");
     check(after > 4000.0f, "CC74 maps to the top of the cutoff range");
+
+    engine.pushMidi(0xB0, 80, 127, 0);
+    engine.process(buffer.data(), 64, 0);
+    check(static_cast<int>(engine.param(r303::kParamWaveform)) == r303::kNumWaveforms - 1,
+          "CC80 spans all 60 waveforms");
+}
+
+void testWaveformBank() {
+    const auto& bank = r303::WavetableBank::getInstance();
+    check(r303::kNumWaveforms == 60, "60 waveforms in bank");
+    check(std::string(r303::getWaveformName(0)) == "Sawtooth", "index 0 is Sawtooth");
+    check(std::string(r303::getWaveformName(1)) == "Square", "index 1 is Square");
+
+    for (int w = 0; w < r303::kNumWaveforms; ++w) {
+        const auto& spec = r303::getWaveformSpec(w);
+        check(spec.name != nullptr && spec.name[0] != '\0', "waveform has name");
+        check(spec.family != nullptr && spec.family[0] != '\0', "waveform has family");
+
+        const float* tbl = bank.table(w, 0);
+        double sum = 0.0;
+        float peak = 0.0f;
+        bool allFinite = true;
+        for (int i = 0; i < r303::WavetableBank::kTableSize; ++i) {
+            const float s = tbl[i];
+            if (!std::isfinite(s)) allFinite = false;
+            sum += s;
+            peak = std::max(peak, std::fabs(s));
+        }
+        check(allFinite, "wavetable finite");
+        check(peak > 0.1f && peak <= 0.985f, "wavetable normalized peak");
+        check(std::fabs(sum / r303::WavetableBank::kTableSize) < 1e-3, "wavetable DC removed");
+    }
+}
+
+void testOscillatorMipCrossfade() {
+    r303::Oscillator303 osc;
+    osc.prepare(48000.0);
+    osc.setWaveform(r303::Waveform::Sawtooth);
+    osc.setFrequency(55.0f);
+    const int lowMip = osc.mipLevel();
+    (void)osc.process();
+
+    // Jump across several octaves to trigger a mip level change.
+    osc.setFrequency(2200.0f);
+    const int highMip = osc.mipLevel();
+    check(highMip > lowMip, "higher pitch selects higher mip level");
+    check(osc.isMipCrossfading(), "mip level change engages crossfade");
+
+    for (int i = 0; i < 64; ++i) (void)osc.process();
+    check(!osc.isMipCrossfading(), "mip crossfade finishes within ~1 ms");
+}
+
+void testDistortionIdleBypass() {
+    r303::DistortionUnit dist;
+    dist.prepare(48000.0);
+    dist.setActive(true);
+    dist.setType(r303::DistortionType::PocoRat);
+    dist.setDrive(0.9f);
+    dist.setMix(0.0f);
+
+    bool identical = true;
+    for (int i = 0; i < 64; ++i) {
+        const float in = std::sin(0.1f * static_cast<float>(i)) * 0.6f;
+        const float out = dist.processSample(in);
+        if (out != in) identical = false;
+    }
+    check(identical, "distortion mix=0 is exact pass-through");
+}
+
+void testNoteStackBoundsAndLedTelemetry() {
+    r303::Synth303 synth;
+    synth.prepare(48000.0);
+    check(synth.lastNote() == -1, "silent synth reports lastNote == -1");
+
+    // Push 24 distinct notes: fixed-capacity stack stays bounded at 16.
+    for (int n = 24; n < 48; ++n) synth.noteOn(n, 100);
+    check(synth.heldNotes() == 16, "note stack bounded to 16");
+    check(synth.lastNote() == 47, "lastNote tracks newest note");
+
+    // Legato release hands lastNote back to the remaining top held note.
+    synth.noteOff(47);
+    check(synth.heldNotes() == 15, "noteOff pops top note");
+    check(synth.lastNote() == 46, "legato release hands lastNote back to held key");
+
+    // Release all remaining notes -> silent lastNote == -1.
+    for (int n = 24; n < 47; ++n) synth.noteOff(n);
+    check(synth.heldNotes() == 0, "all notes released");
+    check(synth.lastNote() == -1, "silent after release reports lastNote == -1");
+
+    // Engine::allNotesOff clears even note 127 cleanly in a single atomic push.
+    r303::Engine engine;
+    engine.prepare(48000.0, 256);
+    engine.noteOn(127, 100);
+    std::vector<float> buf(256 * 2, 0.0f);
+    engine.process(buf.data(), 64, 0);
+    check(engine.heldNotes() == 1, "note 127 held");
+    engine.allNotesOff();
+    engine.process(buf.data(), 64, 0);
+    check(engine.heldNotes() == 0, "allNotesOff clears note 127");
 }
 
 } // namespace
@@ -481,6 +580,10 @@ int main() {
     testMidiOutClock();
     testExternalClock();
     testCcControl();
+    testWaveformBank();
+    testOscillatorMipCrossfade();
+    testDistortionIdleBypass();
+    testNoteStackBoundsAndLedTelemetry();
 
     std::printf("\n%d checks, %d failure%s\n", g_checks, g_failures,
                 g_failures == 1 ? "" : "s");

@@ -148,7 +148,7 @@ data class EngineUiState(
     val armed: Boolean = false,
     val slideLed: Boolean = false,
     val accentLed: Boolean = false,
-    val lastNote: Int = 36,
+    val lastNote: Int = -1,
     val meter: Float = 0f,
     val audio: AudioStats = AudioStats()
 )
@@ -205,6 +205,7 @@ object NoteNames {
     private val names = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
     fun label(midiNote: Int): String {
+        if (midiNote < 0) return "—"
         val note = midiNote.coerceIn(0, 127)
         return "${names[note % 12]}${note / 12 - 1}"
     }
@@ -268,7 +269,7 @@ object PresetWire {
             bank = bank,
             slot = slot,
             params = SynthParams(
-                waveform = values[0].coerceIn(0, 1),
+                waveform = values[0].coerceIn(0, WaveformCatalog.COUNT - 1),
                 tuning = (values[1] / 100f).coerceIn(-12f, 12f),
                 cutoff = (values[2] / 10f).coerceIn(25f, 4500f),
                 resonance = (values[3] / 1000f).coerceIn(0f, 1f),

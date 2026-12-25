@@ -56,7 +56,7 @@ Java_com_danimanx_replicant303_audio_NativeEngine_nativeDestroy(JNIEnv*, jobject
 
 JNIEXPORT jstring JNICALL
 Java_com_danimanx_replicant303_audio_NativeEngine_nativeVersion(JNIEnv* env, jobject) {
-    return env->NewStringUTF("1.0.0");
+    return env->NewStringUTF("1.1.0");
 }
 
 JNIEXPORT jboolean JNICALL

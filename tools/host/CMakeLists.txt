@@ -12,6 +12,7 @@ add_library(r303_core STATIC
     ${ENGINE_DIR}/engine/sequencer.cpp
     ${ENGINE_DIR}/engine/preset.cpp
     ${ENGINE_DIR}/engine/oscillator.cpp
+    ${ENGINE_DIR}/engine/waveform_bank.cpp
     ${ENGINE_DIR}/engine/filter.cpp
     ${ENGINE_DIR}/engine/distortion.cpp
 )

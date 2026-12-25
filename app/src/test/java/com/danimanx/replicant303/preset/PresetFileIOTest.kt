@@ -5,6 +5,7 @@ import com.danimanx.replicant303.model.PresetState
 import com.danimanx.replicant303.model.SynthParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -116,5 +117,55 @@ class PresetFileIOTest {
     fun suggestedFileNameIsSafe() {
         val preset = samplePreset().copy(name = "Acid Rain / 09")
         assertEquals("acid_rain_09.mid", PresetFileIO.suggestedFileName(preset))
+    }
+
+    @Test
+    fun desktopNestedPatternJsonImportsCleanlyWith60Waveforms() {
+        val desktopJson = """
+            {
+              "format": "replicant303-preset",
+              "version": 1,
+              "name": "Desktop Sync Acid",
+              "waveform": 22,
+              "tuning": 0.0,
+              "cutoff": 620.5,
+              "resonance": 0.78,
+              "envMod": 0.64,
+              "decay": 0.55,
+              "accent": 0.82,
+              "tempo": 138.0,
+              "swing": 0.08,
+              "distActive": true,
+              "distType": 4,
+              "distDrive": 0.72,
+              "distTone": 0.54,
+              "distMix": 0.90,
+              "pattern": {
+                "length": 12,
+                "gates": [1,0,1,1,1,0,1,1,1,0,1,1,0,0,0,0],
+                "notes": [36,36,48,39,36,36,43,36,36,36,46,43,36,36,36,36],
+                "accents": [1,0,0,1,0,0,1,0,0,0,1,0,0,0,0,0],
+                "slides": [0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0]
+              }
+            }
+        """.trimIndent()
+
+        val decoded = PresetFileIO.fromJson(desktopJson)
+        assertNotNull(decoded)
+        decoded!!
+        assertEquals("Desktop Sync Acid", decoded.name)
+        assertEquals(22, decoded.params.waveform)
+        assertEquals(12, decoded.pattern.length)
+        assertEquals(48, decoded.pattern.note(2))
+        assertTrue(decoded.pattern.slide(2))
+        assertTrue(decoded.pattern.accent(3))
+        assertEquals(138f, decoded.tempo, 0.01f)
+    }
+
+    @Test
+    fun oversizedMidiIsRefusedBeforeParsing() {
+        val valid = PresetFileIO.writeMidi(samplePreset())
+        val oversized = valid.copyOf(PresetFileIO.MAX_MIDI_IMPORT_BYTES + 1)
+        assertNull(PresetFileIO.readMidi(oversized))
     }
 }
